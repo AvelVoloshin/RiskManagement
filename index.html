@@ -1444,7 +1444,8 @@ Mann-Whitney U — непараметрическая альтернатива t
                 for (let i = 1; i < history.length; i++) {
                     if (history[i] > peak) peak = history[i];
                     const dd = peak - history[i], ddPct = peak > 0 ? (dd / peak) * 100 : 0;
-                    if (dd > maxDD) { maxDD = dd; maxDDPct = ddPct; peakValue = peak; troughValue = history[i]; }
+                    if (dd > maxDD) { maxDD = dd; peakValue = peak; troughValue = history[i]; }
+                    if (ddPct > maxDDPct) { maxDDPct = ddPct; }
                 }
                 return { absolute: maxDD, percent: maxDDPct, peak: peakValue, trough: troughValue };
             }
@@ -1454,7 +1455,7 @@ Mann-Whitney U — непараметрическая альтернатива t
                 let sumSqDev = 0; for (const r of returns) sumSqDev += (r - mean) * (r - mean);
                 const std = Math.sqrt(sumSqDev / (n - 1)); const sharpe = std > 0 ? mean / std : NaN;
                 let downSq = 0; for (const r of returns) { if (r < 0) downSq += r * r; }
-                const downStd = Math.sqrt(downSq / n);
+                const downStd = Math.sqrt(downSq / (n - 1));
                 const sortino = downStd > 0 ? mean / downStd : (mean > 0 ? Infinity : NaN);
                 return { sharpe, sortino };
             }
@@ -1469,9 +1470,9 @@ Mann-Whitney U — непараметрическая альтернатива t
             function calcVaR(arr, alpha) {
                 if (arr.length === 0) return { var: NaN, cvar: NaN };
                 const sorted = [...arr].sort((a, b) => a - b);
-                const idx = Math.floor(alpha * sorted.length);
-                const varValue = sorted[Math.max(0, idx)];
-                const tail = sorted.slice(0, Math.max(1, idx + 1));
+                const k = Math.max(1, Math.ceil(alpha * sorted.length));
+                const varValue = sorted[k - 1];
+                const tail = sorted.slice(0, k);
                 let tailSum = 0; for (const v of tail) tailSum += v;
                 return { var: varValue, cvar: tailSum / tail.length };
             }
@@ -1626,6 +1627,19 @@ Mann-Whitney U — непараметрическая альтернатива t
                 });
                 return lines;
             }
+            function appendEvSections(lines, container) {
+                if (!container) return;
+                container.querySelectorAll('.ev-info').forEach(evi => {
+                    const h = evi.querySelector('h3');
+                    const title = h ? stripInfoIcon(h) : 'Математическое ожидание (EV)';
+                    const items = [];
+                    evi.querySelectorAll('.ev-item').forEach(ev => {
+                        const l = ev.querySelector('.ev-label'), v = ev.querySelector('.ev-value');
+                        if (l && v) items.push(`${l.textContent.trim()}: ${v.textContent.trim()}`);
+                    });
+                    if (items.length > 0) lines.push('', `=== ${title} ===`, ...items);
+                });
+            }
             function csvEscape(value) { const s = String(value); if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) return '"' + s.replace(/"/g, '""') + '"'; return s; }
             function getTimestamp() { const n = new Date(); const p = (x) => String(x).padStart(2, '0'); return `${n.getFullYear()}${p(n.getMonth()+1)}${p(n.getDate())}_${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}`; }
             function downloadCSV(filename, content) { const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' }); const link = document.createElement('a'); const url = URL.createObjectURL(blob); link.setAttribute('href', url); link.setAttribute('download', filename); link.style.visibility = 'hidden'; document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url); }
@@ -1697,8 +1711,7 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const ti = summaryGrid.querySelector('.target-info'); if (ti) lines.push('', ti.textContent.trim());
                 const ri = summaryGrid.querySelector('.risk-info'); if (ri) lines.push('', ri.textContent.trim());
                 const dw = summaryGrid.querySelector('.deposit-warning'); if (dw) lines.push('', dw.textContent.trim());
-                const evi = summaryGrid.querySelector('.ev-info');
-                if (evi) { lines.push('', '=== Математическое ожидание (EV) ==='); evi.querySelectorAll('.ev-item').forEach(ev => { const l = ev.querySelector('.ev-label'), v = ev.querySelector('.ev-value'); if (l && v) lines.push(`${l.textContent.trim()}: ${v.textContent.trim()}`); }); }
+                appendEvSections(lines, summaryGrid);
                 const ext = extractExtendedMetricsLines('advanced-report-content');
                 if (ext.length > 0) { lines.push('', '=== Расширенные метрики ===', ...ext); }
                 copyToClipboard(lines.join('\n'), 'Отчет скопирован в буфер обмена');
@@ -1713,8 +1726,7 @@ Mann-Whitney U — непараметрическая альтернатива t
                 if (lastSimsData.length === 0) { showNotification('Нет данных для копирования'); return; }
                 const lines = ['=== 100 симуляций ===', ''];
                 simulationsSummaryGrid.querySelectorAll('.simulations-summary-item').forEach(item => { const h = item.querySelector('h4'), p = item.querySelector('p'); if (h && p) lines.push(`${stripInfoIcon(h)}: ${p.textContent.trim()}`); });
-                const evi = simulationsSummaryGrid.querySelector('.ev-info');
-                if (evi) { lines.push('', '=== Математическое ожидание (EV) ==='); evi.querySelectorAll('.ev-item').forEach(ev => { const l = ev.querySelector('.ev-label'), v = ev.querySelector('.ev-value'); if (l && v) lines.push(`${l.textContent.trim()}: ${v.textContent.trim()}`); }); }
+                appendEvSections(lines, simulationsSummaryGrid);
                 const ext = extractExtendedMetricsLines('sim-advanced-report-content');
                 if (ext.length > 0) { lines.push('', '=== Расширенные метрики (среднее по 100 симуляциям) ===', ...ext); }
                 lines.push('', '=== Результаты каждой симуляции ===', '№\tИтог ($)\tИтог (%)\tВинрейт (%)\tПрибыльных\tУбыточных\tБанкрот');
@@ -1726,8 +1738,7 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const lines = ['=== Сводка (рабочий капитал с выводом) ===', ''];
                 capSummaryGrid.querySelectorAll('.summary-item').forEach(item => { const h = item.querySelector('h3'), p = item.querySelector('p'); if (h && p) lines.push(`${stripInfoIcon(h)}: ${p.textContent.trim()}`); });
                 const dw = capSummaryGrid.querySelector('.deposit-warning'); if (dw) lines.push('', dw.textContent.trim());
-                const evi = capSummaryGrid.querySelector('.ev-info');
-                if (evi) { lines.push('', '=== Математическое ожидание (EV) ==='); evi.querySelectorAll('.ev-item').forEach(ev => { const l = ev.querySelector('.ev-label'), v = ev.querySelector('.ev-value'); if (l && v) lines.push(`${l.textContent.trim()}: ${v.textContent.trim()}`); }); }
+                appendEvSections(lines, capSummaryGrid);
                 const ext = extractExtendedMetricsLines('cap-advanced-report-content');
                 if (ext.length > 0) { lines.push('', '=== Расширенные метрики ===', ...ext); }
                 copyToClipboard(lines.join('\n'), 'Отчет скопирован в буфер обмена');
@@ -1736,8 +1747,7 @@ Mann-Whitney U — непараметрическая альтернатива t
                 if (lastCapSimsData.length === 0) { showNotification('Нет данных для копирования'); return; }
                 const lines = ['=== 100 симуляций (рабочий капитал с выводом) ===', ''];
                 capSimulationsSummaryGrid.querySelectorAll('.simulations-summary-item').forEach(item => { const h = item.querySelector('h4'), p = item.querySelector('p'); if (h && p) lines.push(`${stripInfoIcon(h)}: ${p.textContent.trim()}`); });
-                const evi = capSimulationsSummaryGrid.querySelector('.ev-info');
-                if (evi) { lines.push('', '=== Математическое ожидание (EV) ==='); evi.querySelectorAll('.ev-item').forEach(ev => { const l = ev.querySelector('.ev-label'), v = ev.querySelector('.ev-value'); if (l && v) lines.push(`${l.textContent.trim()}: ${v.textContent.trim()}`); }); }
+                appendEvSections(lines, capSimulationsSummaryGrid);
                 const ext = extractExtendedMetricsLines('cap-sim-advanced-report-content');
                 if (ext.length > 0) { lines.push('', '=== Расширенные метрики (среднее по 100 симуляциям) ===', ...ext); }
                 lines.push('', '=== Результаты каждой симуляции ===', '№\tСделок сыграно\tИтог капитала ($)\tВыведено ($)\tЧистый итог ($)\tВинрейт (%)\tБанкрот');
@@ -1873,12 +1883,39 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const evStatusText = evPerRisk > 0 ? 'Прибыльно' : (evPerRisk < 0 ? 'Убыточно' : 'На грани');
                 const evSign = evPerRisk >= 0 ? '+' : '';
                 const rLabel = profitType === 'random' ? 'Профит-множитель R (сред.)' : 'Профит-множитель R';
-                summaryHTML += `<div class="ev-info"><h3>Математическое ожидание (EV)</h3><div class="ev-grid">
-                    <div class="ev-item"><div class="ev-label">Ваш винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
+                summaryHTML += `<div class="ev-info"><h3>Теоретическое EV (по входным допущениям)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Заданный винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
                     <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${formatNumberWithComma(breakevenPct.toFixed(2))}%</div></div>
                     <div class="ev-item"><div class="ev-label">${rLabel}</div><div class="ev-value">${formatNumberWithComma(avgR.toFixed(2))}</div></div>
                     <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${evClass}">${evSign}${formatNumberWithComma(evPerRisk.toFixed(3))} R</div></div>
                     <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${evClass}">${evStatusText}</div></div>
+                </div></div>`;
+                let actualTotalWon = 0, actualTotalLost = 0, actualWins = 0, actualLosses = 0;
+                for (const t of lastTradesData) {
+                    if (t.pnl > 0) { actualTotalWon += t.pnl; actualWins++; }
+                    else if (t.pnl < 0) { actualTotalLost += Math.abs(t.pnl); actualLosses++; }
+                }
+                const actualAvgWin = actualWins > 0 ? actualTotalWon / actualWins : 0;
+                const actualAvgLoss = actualLosses > 0 ? actualTotalLost / actualLosses : 0;
+                const actualB = actualAvgLoss > 0 ? actualAvgWin / actualAvgLoss : (actualAvgWin > 0 ? Infinity : NaN);
+                const actualTradesCount = actualWins + actualLosses;
+                const actualWinRatePct = actualTradesCount > 0 ? (actualWins / actualTradesCount) * 100 : 0;
+                const actualValidB = isFinite(actualB) && actualB > 0;
+                const actualBreakevenPct = actualValidB ? 100 / (1 + actualB) : NaN;
+                const actualEvPerRisk = (actualTradesCount > 0 && actualValidB) ? (actualWinRatePct / 100) * actualB - (1 - actualWinRatePct / 100) : NaN;
+                const actualHasData = actualTradesCount > 0 && actualValidB;
+                let actualEvClass = '', actualEvStatus = 'N/A', actualEvValueHtml = 'N/A';
+                if (actualHasData) {
+                    actualEvClass = actualEvPerRisk > 0 ? 'positive' : (actualEvPerRisk < 0 ? 'negative' : 'warning');
+                    actualEvStatus = actualEvPerRisk > 0 ? 'Прибыльно' : (actualEvPerRisk < 0 ? 'Убыточно' : 'На грани');
+                    actualEvValueHtml = (actualEvPerRisk >= 0 ? '+' : '') + formatNumberWithComma(actualEvPerRisk.toFixed(3)) + ' R';
+                }
+                summaryHTML += `<div class="ev-info"><h3>Фактическое EV (по результатам)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Фактический винрейт</div><div class="ev-value">${formatNumberWithComma(actualWinRatePct.toFixed(2))}%</div></div>
+                    <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualBreakevenPct.toFixed(2)) + '%' : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">Payoff Ratio (b)</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualB.toFixed(2)) : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${actualEvClass}">${actualEvValueHtml}</div></div>
+                    <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${actualEvClass}">${actualEvStatus}</div></div>
                 </div></div>`;
                 summaryGrid.innerHTML = summaryHTML;
                 createDepositChart(tradeNumbers, depositHistory);
@@ -1971,12 +2008,39 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const evSTS = evPRS > 0 ? 'Прибыльно' : (evPRS < 0 ? 'Убыточно' : 'На грани');
                 const evSS = evPRS >= 0 ? '+' : '';
                 const rLS = profitType === 'random' ? 'Профит-множитель R (сред.)' : 'Профит-множитель R';
-                simulationsSummaryGrid.innerHTML += `<div class="ev-info"><h3>Математическое ожидание (EV)</h3><div class="ev-grid">
-                    <div class="ev-item"><div class="ev-label">Ваш винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
+                simulationsSummaryGrid.innerHTML += `<div class="ev-info"><h3>Теоретическое EV (по входным допущениям)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Заданный винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
                     <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${formatNumberWithComma(bpS.toFixed(2))}%</div></div>
                     <div class="ev-item"><div class="ev-label">${rLS}</div><div class="ev-value">${formatNumberWithComma(aRS.toFixed(2))}</div></div>
                     <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${evCS}">${evSS}${formatNumberWithComma(evPRS.toFixed(3))} R</div></div>
                     <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${evCS}">${evSTS}</div></div>
+                </div></div>`;
+                let simsTotalWon = 0, simsTotalLost = 0, simsWins = 0, simsLosses = 0;
+                for (const t of lastSimsTradesData) {
+                    if (t.pnl > 0) { simsTotalWon += t.pnl; simsWins++; }
+                    else if (t.pnl < 0) { simsTotalLost += Math.abs(t.pnl); simsLosses++; }
+                }
+                const actualAvgWin = simsWins > 0 ? simsTotalWon / simsWins : 0;
+                const actualAvgLoss = simsLosses > 0 ? simsTotalLost / simsLosses : 0;
+                const actualB = actualAvgLoss > 0 ? actualAvgWin / actualAvgLoss : (actualAvgWin > 0 ? Infinity : NaN);
+                const actualTradesCount = simsWins + simsLosses;
+                const actualWinRatePct = actualTradesCount > 0 ? (simsWins / actualTradesCount) * 100 : 0;
+                const actualValidB = isFinite(actualB) && actualB > 0;
+                const actualBreakevenPct = actualValidB ? 100 / (1 + actualB) : NaN;
+                const actualEvPerRisk = (actualTradesCount > 0 && actualValidB) ? (actualWinRatePct / 100) * actualB - (1 - actualWinRatePct / 100) : NaN;
+                const actualHasData = actualTradesCount > 0 && actualValidB;
+                let actualEvClass = '', actualEvStatus = 'N/A', actualEvValueHtml = 'N/A';
+                if (actualHasData) {
+                    actualEvClass = actualEvPerRisk > 0 ? 'positive' : (actualEvPerRisk < 0 ? 'negative' : 'warning');
+                    actualEvStatus = actualEvPerRisk > 0 ? 'Прибыльно' : (actualEvPerRisk < 0 ? 'Убыточно' : 'На грани');
+                    actualEvValueHtml = (actualEvPerRisk >= 0 ? '+' : '') + formatNumberWithComma(actualEvPerRisk.toFixed(3)) + ' R';
+                }
+                simulationsSummaryGrid.innerHTML += `<div class="ev-info"><h3>Фактическое EV (по результатам)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Фактический винрейт</div><div class="ev-value">${formatNumberWithComma(actualWinRatePct.toFixed(2))}%</div></div>
+                    <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualBreakevenPct.toFixed(2)) + '%' : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">Payoff Ratio (b)</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualB.toFixed(2)) : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${actualEvClass}">${actualEvValueHtml}</div></div>
+                    <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${actualEvClass}">${actualEvStatus}</div></div>
                 </div></div>`;
                 const extS = computeExtendedMetricsForSims(lastSimsTradesData, deposit, days);
                 renderAdvancedReport(extS, 'sim-advanced-report-content', 'simulations-summary-item');
@@ -2071,12 +2135,34 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const evST = evPR > 0 ? 'Прибыльно' : (evPR < 0 ? 'Убыточно' : 'На грани');
                 const evS = evPR >= 0 ? '+' : '';
                 const rL = profitType === 'random' ? 'Профит-множитель R (сред.)' : 'Профит-множитель R';
-                summaryHTML += `<div class="ev-info"><h3>Математическое ожидание (EV)</h3><div class="ev-grid">
-                    <div class="ev-item"><div class="ev-label">Ваш винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
+                summaryHTML += `<div class="ev-info"><h3>Теоретическое EV (по входным допущениям)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Заданный винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
                     <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${formatNumberWithComma(bp.toFixed(2))}%</div></div>
                     <div class="ev-item"><div class="ev-label">${rL}</div><div class="ev-value">${formatNumberWithComma(aR.toFixed(2))}</div></div>
                     <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${evC}">${evS}${formatNumberWithComma(evPR.toFixed(3))} R</div></div>
                     <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${evC}">${evST}</div></div>
+                </div></div>`;
+                const actualAvgWin = pT > 0 ? tWon / pT : 0;
+                const actualAvgLoss = uT > 0 ? tLost / uT : 0;
+                const actualB = actualAvgLoss > 0 ? actualAvgWin / actualAvgLoss : (actualAvgWin > 0 ? Infinity : NaN);
+                const actualTradesCount = pT + uT;
+                const actualWinRatePct = actualTradesCount > 0 ? (pT / actualTradesCount) * 100 : 0;
+                const actualValidB = isFinite(actualB) && actualB > 0;
+                const actualBreakevenPct = actualValidB ? 100 / (1 + actualB) : NaN;
+                const actualEvPerRisk = (actualTradesCount > 0 && actualValidB) ? (actualWinRatePct / 100) * actualB - (1 - actualWinRatePct / 100) : NaN;
+                const actualHasData = actualTradesCount > 0 && actualValidB;
+                let actualEvClass = '', actualEvStatus = 'N/A', actualEvValueHtml = 'N/A';
+                if (actualHasData) {
+                    actualEvClass = actualEvPerRisk > 0 ? 'positive' : (actualEvPerRisk < 0 ? 'negative' : 'warning');
+                    actualEvStatus = actualEvPerRisk > 0 ? 'Прибыльно' : (actualEvPerRisk < 0 ? 'Убыточно' : 'На грани');
+                    actualEvValueHtml = (actualEvPerRisk >= 0 ? '+' : '') + formatNumberWithComma(actualEvPerRisk.toFixed(3)) + ' R';
+                }
+                summaryHTML += `<div class="ev-info"><h3>Фактическое EV (по результатам)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Фактический винрейт</div><div class="ev-value">${formatNumberWithComma(actualWinRatePct.toFixed(2))}%</div></div>
+                    <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualBreakevenPct.toFixed(2)) + '%' : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">Payoff Ratio (b)</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualB.toFixed(2)) : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${actualEvClass}">${actualEvValueHtml}</div></div>
+                    <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${actualEvClass}">${actualEvStatus}</div></div>
                 </div></div>`;
                 capSummaryGrid.innerHTML = summaryHTML;
                 createCapChart(tN, cH);
@@ -2170,12 +2256,34 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const evST = evPR > 0 ? 'Прибыльно' : (evPR < 0 ? 'Убыточно' : 'На грани');
                 const evS = evPR >= 0 ? '+' : '';
                 const rL = profitType === 'random' ? 'Профит-множитель R (сред.)' : 'Профит-множитель R';
-                capSimulationsSummaryGrid.innerHTML += `<div class="ev-info"><h3>Математическое ожидание (EV)</h3><div class="ev-grid">
-                    <div class="ev-item"><div class="ev-label">Ваш винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
+                capSimulationsSummaryGrid.innerHTML += `<div class="ev-info"><h3>Теоретическое EV (по входным допущениям)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Заданный винрейт</div><div class="ev-value">${formatNumberWithComma(probability.toFixed(1))}%</div></div>
                     <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${formatNumberWithComma(bp.toFixed(2))}%</div></div>
                     <div class="ev-item"><div class="ev-label">${rL}</div><div class="ev-value">${formatNumberWithComma(aR.toFixed(2))}</div></div>
                     <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${evC}">${evS}${formatNumberWithComma(evPR.toFixed(3))} R</div></div>
                     <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${evC}">${evST}</div></div>
+                </div></div>`;
+                const actualAvgWin = tPT > 0 ? tWnS / tPT : 0;
+                const actualAvgLoss = tUT > 0 ? tLsS / tUT : 0;
+                const actualB = actualAvgLoss > 0 ? actualAvgWin / actualAvgLoss : (actualAvgWin > 0 ? Infinity : NaN);
+                const actualTradesCount = tPT + tUT;
+                const actualWinRatePct = actualTradesCount > 0 ? (tPT / actualTradesCount) * 100 : 0;
+                const actualValidB = isFinite(actualB) && actualB > 0;
+                const actualBreakevenPct = actualValidB ? 100 / (1 + actualB) : NaN;
+                const actualEvPerRisk = (actualTradesCount > 0 && actualValidB) ? (actualWinRatePct / 100) * actualB - (1 - actualWinRatePct / 100) : NaN;
+                const actualHasData = actualTradesCount > 0 && actualValidB;
+                let actualEvClass = '', actualEvStatus = 'N/A', actualEvValueHtml = 'N/A';
+                if (actualHasData) {
+                    actualEvClass = actualEvPerRisk > 0 ? 'positive' : (actualEvPerRisk < 0 ? 'negative' : 'warning');
+                    actualEvStatus = actualEvPerRisk > 0 ? 'Прибыльно' : (actualEvPerRisk < 0 ? 'Убыточно' : 'На грани');
+                    actualEvValueHtml = (actualEvPerRisk >= 0 ? '+' : '') + formatNumberWithComma(actualEvPerRisk.toFixed(3)) + ' R';
+                }
+                capSimulationsSummaryGrid.innerHTML += `<div class="ev-info"><h3>Фактическое EV (по результатам)</h3><div class="ev-grid">
+                    <div class="ev-item"><div class="ev-label">Фактический винрейт</div><div class="ev-value">${formatNumberWithComma(actualWinRatePct.toFixed(2))}%</div></div>
+                    <div class="ev-item"><div class="ev-label">Безубыточный винрейт</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualBreakevenPct.toFixed(2)) + '%' : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">Payoff Ratio (b)</div><div class="ev-value">${actualValidB ? formatNumberWithComma(actualB.toFixed(2)) : 'N/A'}</div></div>
+                    <div class="ev-item"><div class="ev-label">EV за сделку</div><div class="ev-value ${actualEvClass}">${actualEvValueHtml}</div></div>
+                    <div class="ev-item"><div class="ev-label">Статус</div><div class="ev-value ${actualEvClass}">${actualEvStatus}</div></div>
                 </div></div>`;
                 const extS = computeExtendedMetricsForSims(lastCapSimsTradesData, baseCapital, tradesCount);
                 renderAdvancedReport(extS, 'cap-sim-advanced-report-content', 'simulations-summary-item');
@@ -2417,7 +2525,7 @@ Mann-Whitney U — непараметрическая альтернатива t
                 const pMin = allMin - range * 0.1, pMax = allMax + range * 0.1, pR = pMax - pMin;
                 const yS = v => pad.top + pH - ((v - pMin) / pR) * pH;
                 ctx.fillStyle = _labelColor; ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-                ctx.lineWidth = 1;            // ← сброс «протёкшей» толщины
+                ctx.lineWidth = 1;
                 for (let i = 0; i <= 5; i++) {
                     const val = pMin + (pR * i / 5);
                     const y = yS(val);
